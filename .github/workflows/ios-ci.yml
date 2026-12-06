@@ -11,7 +11,7 @@ env:
 jobs:
   build-test:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -31,20 +31,40 @@ jobs:
       - name: Resolve packages
         run: xcodebuild -resolvePackageDependencies -project GAKI.xcodeproj -scheme "$SCHEME"
 
-      - name: Pick simulator
-        id: sim
-        run: echo "udid=$(scripts/ci/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
-
-      - name: Build and test
+      # 1) Compile check that needs no simulator runtime
+      - name: Build (generic simulator)
         run: |
           set -o pipefail
           mkdir -p build
-          xcodebuild test \
+          xcodebuild build-for-testing \
+            -project GAKI.xcodeproj -scheme "$SCHEME" \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/build.log
+
+      # 2) Find a simulator (diagnostics are printed to the log)
+      - name: Pick simulator
+        id: sim
+        run: |
+          UDID="$(bash scripts/ci/pick-simulator.sh "$SCHEME")"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "Selected simulator: '${UDID:-none}'"
+
+      # 3) Run unit tests
+      - name: Run tests
+        run: |
+          set -o pipefail
+          if [ -z "${{ steps.sim.outputs.udid }}" ]; then
+            echo "::error::No iOS simulator available on this runner. See 'Pick simulator' step log."; exit 1
+          fi
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+          xcodebuild test-without-building \
             -project GAKI.xcodeproj -scheme "$SCHEME" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
             -resultBundlePath build/TestResults.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build/xcodebuild.log
+            2>&1 | tee build/test.log
 
       - name: Upload results and logs
         if: always()
@@ -53,5 +73,5 @@ jobs:
           name: ios-ci-results
           path: |
             build/TestResults.xcresult
-            build/xcodebuild.log
+            build/*.log
           if-no-files-found: warn
