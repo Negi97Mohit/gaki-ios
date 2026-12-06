@@ -23,7 +23,7 @@ public struct GakiMarkResolve: View {
             .onAppear {
                 withAnimation(reduceMotion ? nil : .spring(response: 1.1, dampingFraction: 0.86)) { resolved = true }
             }
-            .sensoryFeedback(.impact(weight: .soft), trigger: resolved)
+            .sensoryFeedback(.impact(weight: .light), trigger: resolved)
             .accessibilityHidden(true)
     }
 }
