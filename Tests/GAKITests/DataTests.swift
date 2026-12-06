@@ -39,7 +39,9 @@ final class DataTests: XCTestCase {
         XCTAssertNotNil(UsernameRules.validationMessage(for: "ab"))
         XCTAssertNotNil(UsernameRules.validationMessage(for: "has space"))
         XCTAssertNotNil(UsernameRules.validationMessage(for: String(repeating: "a", count: 30)))
-        XCTAssertNil(UsernameRules.validationMessage(for: "Gaki_Fan.9"))
+        XCTAssertNil(UsernameRules.validationMessage(for: "Gaki_Fan-9"))
+        XCTAssertNotNil(UsernameRules.validationMessage(for: "gaki.fan"))
+        XCTAssertEqual(UsernameRules.sanitized("Mo.Hit+9@x"), "mohit9x")
         XCTAssertEqual(UsernameRules.normalized("  GAKI "), "gaki")
     }
 }

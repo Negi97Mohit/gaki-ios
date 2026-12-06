@@ -46,7 +46,13 @@ struct FollowEdge: Equatable, Sendable {
 }
 
 enum UsernameRules {
-    static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789_.")
+    /// Same character set as web (`[a-z0-9_-]`), so usernames are valid on both platforms.
+    static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789_-")
+
+    /// Lowercases and drops characters web would strip.
+    static func sanitized(_ raw: String) -> String {
+        String(raw.lowercased().unicodeScalars.filter { allowed.contains($0) })
+    }
 
     static func normalized(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -58,7 +64,7 @@ enum UsernameRules {
         if name.count < 3 { return "Username must be at least 3 characters." }
         if name.count > 24 { return "Username can be at most 24 characters." }
         if name.unicodeScalars.contains(where: { !allowed.contains($0) }) {
-            return "Use only letters, numbers, dots and underscores."
+            return "Use only letters, numbers, underscores and hyphens."
         }
         return nil
     }

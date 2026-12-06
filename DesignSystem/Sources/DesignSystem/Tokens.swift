@@ -32,3 +32,10 @@ public enum GakiRadius {
     public static let m: CGFloat = 14
     public static let l: CGFloat = 22
 }
+
+/// Spring presets. Computed so they stay safe under Swift 6 strict concurrency.
+public enum GakiMotion {
+    public static var spring: Animation { .spring(response: 0.42, dampingFraction: 0.82) }
+    public static var snappy: Animation { .spring(response: 0.3, dampingFraction: 0.86) }
+    public static var gentle: Animation { .spring(response: 0.9, dampingFraction: 0.88) }
+}

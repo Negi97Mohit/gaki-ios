@@ -67,17 +67,9 @@ struct EmptyStateView: View {
 
 struct SkeletonBlock: View {
     var height: CGFloat = 16
-    @State private var dim = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: GakiRadius.s)
-            .fill(GakiColor.surface)
-            .frame(height: height)
-            .opacity(dim ? 0.5 : 1)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
-            }
-            .accessibilityHidden(true)
+        GakiSkeleton(height: height)
     }
 }
 
@@ -89,7 +81,6 @@ struct FollowButton: View {
     var body: some View {
         let following = store.isFollowing(profile.id)
         Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
             Task { await store.toggleFollow(profile, auth: auth) }
         } label: {
             Text(following ? "Following" : "Follow")
@@ -99,7 +90,8 @@ struct FollowButton: View {
                 .padding(.vertical, 9)
                 .background(following ? AnyShapeStyle(GakiColor.surface) : AnyShapeStyle(GakiColor.accent), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GakiPressStyle())
+        .sensoryFeedback(.impact(weight: .light), trigger: following)
         .accessibilityLabel(following ? "Unfollow \(profile.displayName)" : "Follow \(profile.displayName)")
     }
 }

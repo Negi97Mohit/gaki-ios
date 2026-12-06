@@ -23,6 +23,9 @@ enum AuthError: LocalizedError, Equatable {
     case tooManyAttempts
     case requiresRecentLogin
     case notSignedIn
+    case googleNotConfigured
+    case googleRejected(String)
+    case accountNeedsLinking
     case server(String)
 
     var errorDescription: String? {
@@ -37,6 +40,12 @@ enum AuthError: LocalizedError, Equatable {
         case .tooManyAttempts: "Too many failed attempts. Please try again later."
         case .requiresRecentLogin: "For security, please sign in again, then retry."
         case .notSignedIn: "You need to sign in first."
+        case .googleNotConfigured:
+            "Google sign-in isn't set up in this build. The iOS client ID (GAKI_GOOGLE_CLIENT_ID) is missing."
+        case .googleRejected:
+            "Google rejected this app's client ID. Check that GAKI_GOOGLE_CLIENT_ID is the iOS CLIENT_ID from GoogleService-Info.plist."
+        case .accountNeedsLinking:
+            "An account with this email already exists with a different sign-in method. Sign in with that method first."
         case .server(let message): message
         }
     }
@@ -55,6 +64,10 @@ enum AuthError: LocalizedError, Equatable {
             || upper.hasPrefix("INVALID_CREDENTIAL") {
             return .invalidCredentials
         }
+        if upper.hasPrefix("INVALID_IDP_RESPONSE") || upper.hasPrefix("MISSING_OR_INVALID_NONCE") {
+            return .googleRejected(code)
+        }
+        if upper.hasPrefix("FEDERATED_USER_ID_ALREADY_LINKED") { return .accountNeedsLinking }
         if upper.hasPrefix("OPERATION_NOT_ALLOWED") {
             return .server("This sign-in method isn't enabled in Firebase Authentication.")
         }

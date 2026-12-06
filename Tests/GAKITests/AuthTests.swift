@@ -83,3 +83,81 @@ final class AuthModelTests: XCTestCase {
         XCTAssertTrue(model.isAuthSheetPresented)
     }
 }
+
+final class GoogleOAuthTests: XCTestCase {
+    func testRedirectURIUsesReversedClientIDScheme() {
+        XCTAssertEqual(
+            GoogleOAuth.redirectURI(scheme: "com.googleusercontent.apps.123-abc"),
+            "com.googleusercontent.apps.123-abc:/oauth2redirect"
+        )
+    }
+
+    func testAuthorizationURLCarriesPKCEAndState() throws {
+        let url = try XCTUnwrap(GoogleOAuth.authorizationURL(
+            clientID: "123-abc.apps.googleusercontent.com",
+            redirectURI: "com.googleusercontent.apps.123-abc:/oauth2redirect",
+            codeChallenge: "challenge",
+            state: "xyz"
+        ))
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
+        XCTAssertEqual(url.host, "accounts.google.com")
+        XCTAssertEqual(value("client_id"), "123-abc.apps.googleusercontent.com")
+        XCTAssertEqual(value("response_type"), "code")
+        XCTAssertEqual(value("code_challenge"), "challenge")
+        XCTAssertEqual(value("code_challenge_method"), "S256")
+        XCTAssertEqual(value("state"), "xyz")
+        XCTAssertEqual(value("redirect_uri"), "com.googleusercontent.apps.123-abc:/oauth2redirect")
+    }
+
+    func testAuthorizationCodeParsing() throws {
+        let ok = try XCTUnwrap(URL(string: "com.googleusercontent.apps.1:/oauth2redirect?state=s1&code=abc"))
+        XCTAssertEqual(try GoogleOAuth.authorizationCode(from: ok, expectedState: "s1"), "abc")
+    }
+
+    func testStateMismatchIsRejected() throws {
+        let url = try XCTUnwrap(URL(string: "com.googleusercontent.apps.1:/oauth2redirect?state=other&code=abc"))
+        XCTAssertThrowsError(try GoogleOAuth.authorizationCode(from: url, expectedState: "s1"))
+    }
+
+    func testAccessDeniedIsTreatedAsCancel() throws {
+        let url = try XCTUnwrap(URL(string: "com.googleusercontent.apps.1:/oauth2redirect?error=access_denied&state=s1"))
+        XCTAssertThrowsError(try GoogleOAuth.authorizationCode(from: url, expectedState: "s1")) { error in
+            XCTAssertEqual(error as? AuthError, .cancelled)
+        }
+    }
+
+    func testMissingCodeIsAnError() throws {
+        let url = try XCTUnwrap(URL(string: "com.googleusercontent.apps.1:/oauth2redirect?state=s1"))
+        XCTAssertThrowsError(try GoogleOAuth.authorizationCode(from: url, expectedState: "s1"))
+    }
+
+    func testTokenFailureMapping() {
+        let invalidClient = Data(#"{"error":"invalid_client","error_description":"Unauthorized"}"#.utf8)
+        XCTAssertEqual(GoogleOAuth.tokenFailure(statusCode: 401, body: invalidClient), .googleRejected("invalid_client"))
+
+        let expired = Data(#"{"error":"invalid_grant","error_description":"Bad Request"}"#.utf8)
+        if case .server = GoogleOAuth.tokenFailure(statusCode: 400, body: expired) {} else { XCTFail("Expected server error") }
+
+        let mismatch = Data(#"{"error":"invalid_grant","error_description":"redirect_uri mismatch"}"#.utf8)
+        XCTAssertEqual(GoogleOAuth.tokenFailure(statusCode: 400, body: mismatch), .googleRejected("invalid_grant"))
+
+        if case .server(let message) = GoogleOAuth.tokenFailure(statusCode: 500, body: Data("oops".utf8)) {
+            XCTAssertTrue(message.contains("http_500"))
+        } else {
+            XCTFail("Expected server error")
+        }
+    }
+
+    func testFirebaseGoogleCodesMapToSpecificErrors() {
+        XCTAssertEqual(AuthError.from(firebaseCode: "INVALID_IDP_RESPONSE : bad audience"), .googleRejected("INVALID_IDP_RESPONSE : bad audience"))
+        XCTAssertEqual(AuthError.from(firebaseCode: "FEDERATED_USER_ID_ALREADY_LINKED"), .accountNeedsLinking)
+    }
+
+    func testGoogleMessagesAreSpecific() {
+        XCTAssertTrue(AuthError.googleNotConfigured.localizedDescription.contains("GAKI_GOOGLE_CLIENT_ID"))
+        XCTAssertTrue(AuthError.googleRejected("x").localizedDescription.contains("client ID"))
+        XCTAssertTrue(AuthError.network.localizedDescription.contains("Network"))
+        XCTAssertTrue(AuthError.cancelled.localizedDescription.contains("cancelled"))
+    }
+}

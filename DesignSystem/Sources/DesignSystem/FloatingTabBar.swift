@@ -41,10 +41,10 @@ public struct FloatingTabBar: View {
         }
         .padding(8)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
-        .animation(reduceMotion ? nil : .snappy, value: isCompact)
-        .animation(reduceMotion ? nil : .snappy, value: selection)
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.16), radius: 14, y: 5)
+        .animation(reduceMotion ? nil : GakiMotion.spring, value: isCompact)
+        .animation(reduceMotion ? nil : GakiMotion.spring, value: selection)
         .sensoryFeedback(.selection, trigger: selection)
         .padding(.bottom, 8)
     }
@@ -63,7 +63,7 @@ public struct FloatingTabBar: View {
                 .foregroundStyle(
                     item.isEmphasized ? Color.black : (selected ? GakiColor.accent : Color.secondary)
                 )
-                .frame(width: 52, height: 44)
+                .frame(minWidth: 52, minHeight: 44)
                 .background {
                     if item.isEmphasized {
                         Capsule().fill(GakiColor.accent)
@@ -74,8 +74,9 @@ public struct FloatingTabBar: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.title)
+        .buttonStyle(GakiPressStyle())
+        .accessibilityLabel(isCompact ? "\(item.title), tab bar collapsed" : item.title)
+        .accessibilityHint(isCompact ? "Double tap to show all tabs" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

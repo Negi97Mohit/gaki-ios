@@ -16,6 +16,8 @@ final class AuthModel {
     private(set) var profile: UserProfile?
     var isBusy = false
     var errorMessage: String?
+    /// Secret-free technical detail for the last Google failure, so it can be copied and pasted back.
+    var diagnostic: String?
     var hasChosenGuest = false
     var isAuthSheetPresented = false
 
@@ -95,10 +97,20 @@ final class AuthModel {
     }
 
     func signInWithGoogle() async {
-        await run {
-            let idToken = try await self.google.signIn()
-            let value = try await self.auth.signIn(providerID: "google.com", idToken: idToken, nonce: nil)
-            await self.finishSignIn(value)
+        guard !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        diagnostic = nil
+        defer { isBusy = false }
+        do {
+            let idToken = try await google.signIn()
+            let value = try await auth.signIn(providerID: "google.com", idToken: idToken, nonce: nil)
+            await finishSignIn(value)
+        } catch AuthError.cancelled {
+            // User dismissed the sheet; no message.
+        } catch {
+            errorMessage = error.localizedDescription
+            diagnostic = google.lastDetail ?? "google-signin: \(String(describing: error))"
         }
     }
 

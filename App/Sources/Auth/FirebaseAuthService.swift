@@ -58,11 +58,26 @@ actor FirebaseAuthService {
     func signIn(providerID: String, idToken: String, nonce: String?) async throws -> AuthSession {
         var postBody = "id_token=\(Self.formEncode(idToken))&providerId=\(providerID)"
         if let nonce { postBody += "&nonce=\(Self.formEncode(nonce))" }
-        let response: SignInResponse = try await post(
+        let response: IdpResponse = try await post(
             "accounts:signInWithIdp",
             body: IdpRequest(postBody: postBody, requestUri: "http://localhost", returnSecureToken: true, returnIdpCredential: true)
         )
-        return store(response)
+        guard let token = response.idToken,
+              let refresh = response.refreshToken,
+              let expires = response.expiresIn,
+              let localId = response.localId else {
+            if response.needConfirmation == true { throw AuthError.accountNeedsLinking }
+            throw AuthError.server("Firebase returned an incomplete sign-in response.")
+        }
+        return store(SignInResponse(
+            idToken: token,
+            refreshToken: refresh,
+            expiresIn: expires,
+            localId: localId,
+            email: response.email,
+            displayName: response.displayName,
+            photoUrl: response.photoUrl
+        ))
     }
 
     /// Permanently deletes the Firebase account (the caller removes Firestore data first).
@@ -183,6 +198,17 @@ private struct SignInResponse: Decodable {
     let email: String?
     let displayName: String?
     let photoUrl: String?
+}
+
+private struct IdpResponse: Decodable {
+    let idToken: String?
+    let refreshToken: String?
+    let expiresIn: String?
+    let localId: String?
+    let email: String?
+    let displayName: String?
+    let photoUrl: String?
+    let needConfirmation: Bool?
 }
 
 private struct RefreshResponse: Decodable {

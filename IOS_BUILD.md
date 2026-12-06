@@ -34,6 +34,20 @@ GAKI iOS uses the same Firebase project as the web app, so accounts, profiles an
 
 If lists stay empty or you see "You don't have permission", your Firestore security rules do not allow that read for this user. The app uses the same collections as web: `users` and `follows`.
 
+### Google sign-in: how it works and how to fix it
+The "Continue with Google" button is both sign-in and sign-up. It uses your existing Firebase project, so someone who signed up on web lands on the same account and profile. New Google users are asked for a username and display name once; existing users go straight in.
+
+If Google sign-in fails, the login screen shows a plain message. Under it is a small grey line with technical detail and a **Copy details** button. Tap it, then paste the text into the chat with me. It never contains tokens or passwords.
+
+| Message on screen | What to check |
+|---|---|
+| "Google sign-in isn't set up in this build" | The `GAKI_GOOGLE_CLIENT_ID` secret is empty. Add it (step 5 above), then run **iOS Release** again. |
+| "Sign-in isn't configured in this build yet" | `GAKI_FIREBASE_API_KEY` or `GAKI_FIREBASE_PROJECT_ID` is empty. |
+| "Google rejected this app's client ID" | The value in `GAKI_GOOGLE_CLIENT_ID` must be the **iOS** `CLIENT_ID` from the `GoogleService-Info.plist` of the iOS app you registered in Firebase (bundle ID `com.gaki.ios`), not the web client ID. Re-download the plist and copy it again. If you use a sideloading tool that changes the bundle ID, tell me, the Firebase iOS app must match it. |
+| "An account with this email already exists with a different sign-in method" | Sign in once with the original method (email and password), then try Google again. |
+| "Network error" | Check the phone's connection. |
+| Nothing happens after closing the Google page | That is a cancel, no message is shown on purpose. |
+
 ## 1. Get an unsigned .ipa (free, no Apple Developer account)
 1. **Actions → iOS Release → Run workflow → Run workflow** (green button).
 2. Wait for the run to finish (about 5 to 10 min), open it, scroll to **Artifacts**, download **GAKI-ipa** (a zip containing `GAKI-unsigned.ipa`).

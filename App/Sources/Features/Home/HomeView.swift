@@ -1,4 +1,3 @@
-import UIKit
 import SwiftUI
 import DesignSystem
 
@@ -84,27 +83,39 @@ struct HomeView: View {
 
 private struct FeedPicker: View {
     @Binding var selection: HomeFeed
+    @Namespace private var underline
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: GakiSpacing.xl) {
             ForEach(HomeFeed.allCases) { item in
                 Button {
-                    UISelectionFeedbackGenerator().selectionChanged()
                     selection = item
                 } label: {
-                    Text(item.rawValue)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(selection == item ? Color.black : Color.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(selection == item ? GakiColor.accent : Color.clear, in: Capsule())
+                    VStack(spacing: 6) {
+                        Text(item.rawValue)
+                            .font(.subheadline.weight(selection == item ? .bold : .medium))
+                            .foregroundStyle(selection == item ? Color.primary : Color.secondary)
+                        ZStack {
+                            Capsule().fill(Color.clear).frame(height: 3)
+                            if selection == item {
+                                Capsule()
+                                    .fill(GakiColor.accent)
+                                    .frame(height: 3)
+                                    .matchedGeometryEffect(id: "feedUnderline", in: underline)
+                            }
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(.ultraThinMaterial, in: Capsule())
+        .animation(reduceMotion ? nil : GakiMotion.spring, value: selection)
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -114,13 +125,24 @@ private struct CreatorPager: View {
     let store: CreatorStore
     let shell: ShellModel
     @State private var currentID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var position: Int {
+        (profiles.firstIndex(where: { $0.id == currentID }) ?? 0) + 1
+    }
 
     var body: some View {
+        let reduce = reduceMotion
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(profiles) { profile in
                     CreatorPage(profile: profile, auth: auth, store: store)
                         .containerRelativeFrame(.horizontal)
+                        .scrollTransition(axis: .horizontal) { content, phase in
+                            content
+                                .opacity(reduce || phase.isIdentity ? 1 : 0.3)
+                                .scaleEffect(reduce || phase.isIdentity ? 1 : 0.94)
+                        }
                         .onTapGesture { shell.expand() }
                 }
             }
@@ -130,6 +152,14 @@ private struct CreatorPager: View {
         .scrollIndicators(.hidden)
         .scrollPosition(id: $currentID)
         .onChange(of: currentID) { _, _ in shell.collapse() }
+        .sensoryFeedback(.selection, trigger: currentID)
+        .overlay(alignment: .bottom) {
+            Text("\(position) of \(profiles.count)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 92)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -142,8 +172,9 @@ private struct CreatorPage: View {
         VStack(spacing: GakiSpacing.m) {
             Spacer()
             AvatarView(profile: profile, size: 132)
+                .padding(.bottom, GakiSpacing.s)
             Text(profile.displayName)
-                .font(.title.weight(.bold))
+                .font(.largeTitle.weight(.bold))
                 .multilineTextAlignment(.center)
             Text("@\(profile.username)")
                 .font(.subheadline)
@@ -173,7 +204,7 @@ private struct HomeSkeleton: View {
     var body: some View {
         VStack(spacing: GakiSpacing.m) {
             Spacer()
-            Circle().fill(GakiColor.surface).frame(width: 132, height: 132)
+            GakiSkeletonCircle(diameter: 132)
             SkeletonBlock(height: 24).frame(width: 180)
             SkeletonBlock(height: 14).frame(width: 110)
             Spacer()

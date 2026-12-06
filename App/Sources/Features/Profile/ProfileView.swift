@@ -15,31 +15,39 @@ struct ProfileView: View {
                     HStack {
                         Spacer()
                         Button { showSettings = true } label: {
-                            Image(systemName: "gearshape.fill").font(.title3)
+                            Image(systemName: "gearshape")
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
                         }
+                        .buttonStyle(GakiPressStyle())
                         .accessibilityLabel("Settings")
                     }
-                    AvatarView(profile: profile, size: 104)
-                    Text(profile.displayName).font(.title.weight(.bold))
-                    Text("@\(profile.username)").foregroundStyle(.secondary)
+                    AvatarView(profile: profile, size: 112)
+                    VStack(spacing: GakiSpacing.xs) {
+                        Text(profile.displayName).font(.largeTitle.weight(.bold)).multilineTextAlignment(.center)
+                        Text("@\(profile.username)").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
                     if let bio = profile.bio, !bio.isEmpty {
-                        Text(bio).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                        Text(bio)
+                            .font(.body)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, GakiSpacing.l)
                     }
-                    HStack(spacing: GakiSpacing.xl) {
-                        stat(value: followerCount.map(String.init) ?? "–", label: "Followers")
-                        stat(value: store.hasLoaded ? String(store.edges.count) : "–", label: "Following")
+                    HStack(spacing: GakiSpacing.xl * 2) {
+                        stat(value: followerCount.map(String.init), label: "Followers")
+                        stat(value: store.hasLoaded ? String(store.edges.count) : nil, label: "Following")
                     }
-                    .padding(.vertical, GakiSpacing.s)
-                    Button("Edit profile") { showEdit = true }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                        .background(GakiColor.surface, in: Capsule())
-                        .buttonStyle(.plain)
+                    .padding(.vertical, GakiSpacing.m)
+                    GakiButton("Edit profile", kind: .secondary) { showEdit = true }
+                        .frame(maxWidth: 220)
                 }
                 .padding(.horizontal, GakiSpacing.l)
-                .padding(.top, GakiSpacing.l)
+                .padding(.top, GakiSpacing.s)
                 .padding(.bottom, 130)
+                .frame(maxWidth: .infinity)
             }
             .task(id: profile.id) { await loadCounts(uid: profile.id) }
             .sheet(isPresented: $showSettings) { SettingsView(auth: auth) }
@@ -61,12 +69,17 @@ struct ProfileView: View {
         }
     }
 
-    private func stat(value: String, label: String) -> some View {
+    private func stat(value: String?, label: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.title3.weight(.bold))
+            if let value {
+                Text(value).font(.title2.weight(.bold)).monospacedDigit()
+            } else {
+                GakiSkeleton(height: 22).frame(width: 36)
+            }
             Text(label).font(.footnote).foregroundStyle(.secondary)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(value ?? "loading")")
     }
 
     private func loadCounts(uid: String) async {

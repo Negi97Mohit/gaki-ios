@@ -16,6 +16,10 @@ struct ProfileSetupView: View {
             TextField("Username", text: $username)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .onChange(of: username) { _, newValue in
+                    let cleaned = UsernameRules.sanitized(newValue)
+                    if cleaned != newValue { username = cleaned }
+                }
                 .padding(GakiSpacing.l)
                 .background(GakiColor.surface, in: RoundedRectangle(cornerRadius: GakiRadius.m))
             TextField("Display name", text: $displayName)
@@ -41,7 +45,7 @@ struct ProfileSetupView: View {
         .background(GakiColor.background.ignoresSafeArea())
         .onAppear {
             let seed = auth.session?.email.split(separator: "@").first.map(String.init) ?? ""
-            if username.isEmpty { username = UsernameRules.normalized(seed) }
+            if username.isEmpty { username = UsernameRules.sanitized(seed) }
             if displayName.isEmpty { displayName = auth.session?.displayName ?? seed }
         }
     }
