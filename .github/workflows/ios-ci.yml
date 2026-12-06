@@ -12,6 +12,11 @@ jobs:
   build-test:
     runs-on: macos-26
     timeout-minutes: 45
+    env:
+      GAKI_FIREBASE_API_KEY: ${{ secrets.GAKI_FIREBASE_API_KEY }}
+      GAKI_FIREBASE_PROJECT_ID: ${{ secrets.GAKI_FIREBASE_PROJECT_ID }}
+      GAKI_GOOGLE_CLIENT_ID: ${{ secrets.GAKI_GOOGLE_CLIENT_ID }}
+      GAKI_HANDOFF_API_URL: ${{ secrets.GAKI_HANDOFF_API_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,6 +46,10 @@ jobs:
             -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
+            GAKI_FIREBASE_API_KEY="$GAKI_FIREBASE_API_KEY" \
+            GAKI_FIREBASE_PROJECT_ID="$GAKI_FIREBASE_PROJECT_ID" \
+            GAKI_GOOGLE_CLIENT_ID="$GAKI_GOOGLE_CLIENT_ID" \
+            GAKI_HANDOFF_API_URL="$GAKI_HANDOFF_API_URL" \
             2>&1 | tee build/build.log
 
       # 2) Find a simulator (diagnostics are printed to the log)

@@ -13,6 +13,10 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 40
     env:
+      GAKI_FIREBASE_API_KEY: ${{ secrets.GAKI_FIREBASE_API_KEY }}
+      GAKI_FIREBASE_PROJECT_ID: ${{ secrets.GAKI_FIREBASE_PROJECT_ID }}
+      GAKI_GOOGLE_CLIENT_ID: ${{ secrets.GAKI_GOOGLE_CLIENT_ID }}
+      GAKI_HANDOFF_API_URL: ${{ secrets.GAKI_HANDOFF_API_URL }}
       HAS_SIGNING: ${{ secrets.BUILD_CERTIFICATE_BASE64 != '' && secrets.P12_PASSWORD != '' && secrets.PROVISION_PROFILE_BASE64 != '' && secrets.APPLE_TEAM_ID != '' }}
       HAS_ASC: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_BASE64 != '' }}
     steps:
@@ -39,6 +43,10 @@ jobs:
             -destination "generic/platform=iOS" \
             -archivePath build/GAKI.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            GAKI_FIREBASE_API_KEY="$GAKI_FIREBASE_API_KEY" \
+            GAKI_FIREBASE_PROJECT_ID="$GAKI_FIREBASE_PROJECT_ID" \
+            GAKI_GOOGLE_CLIENT_ID="$GAKI_GOOGLE_CLIENT_ID" \
+            GAKI_HANDOFF_API_URL="$GAKI_HANDOFF_API_URL" \
             2>&1 | tee build/archive.log
 
       - name: Package unsigned .ipa
@@ -88,6 +96,10 @@ jobs:
             -destination "generic/platform=iOS" -archivePath build/GAKI.xcarchive \
             CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            GAKI_FIREBASE_API_KEY="$GAKI_FIREBASE_API_KEY" \
+            GAKI_FIREBASE_PROJECT_ID="$GAKI_FIREBASE_PROJECT_ID" \
+            GAKI_GOOGLE_CLIENT_ID="$GAKI_GOOGLE_CLIENT_ID" \
+            GAKI_HANDOFF_API_URL="$GAKI_HANDOFF_API_URL" \
             2>&1 | tee build/archive.log
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
@@ -120,6 +132,15 @@ jobs:
           security delete-keychain "$KEYCHAIN" || true
           rm -f "$RUNNER_TEMP"/cert.p12 "$RUNNER_TEMP"/profile.* ~/.appstoreconnect/private_keys/*.p8
           rm -rf "$HOME/Library/MobileDevice/Provisioning Profiles"
+
+      - name: Verify config reached the app (values are never printed)
+        if: always()
+        run: |
+          PLIST="build/GAKI.xcarchive/Products/Applications/GAKI.app/Info.plist"
+          for KEY in GAKIFirebaseAPIKey GAKIFirebaseProjectID GAKIGoogleClientID GAKIHandoffAPIURL; do
+            VAL="$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$PLIST" 2>/dev/null || true)"
+            if [ -z "$VAL" ] || [[ "$VAL" == '$('* ]]; then echo "$KEY: EMPTY"; else echo "$KEY: set (${#VAL} characters)"; fi
+          done
 
       - name: Upload .ipa
         uses: actions/upload-artifact@v4

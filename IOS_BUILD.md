@@ -34,6 +34,9 @@ GAKI iOS uses the same Firebase project as the web app, so accounts, profiles an
 
 If lists stay empty or you see "You don't have permission", your Firestore security rules do not allow that read for this user. The app uses the same collections as web: `users` and `follows`.
 
+### Check that your secrets reached the app
+The four secrets must exist under GitHub > your repo > **Settings > Secrets and variables > Actions > Repository secrets**, with exactly these names: `GAKI_FIREBASE_API_KEY`, `GAKI_FIREBASE_PROJECT_ID`, `GAKI_GOOGLE_CLIENT_ID`, `GAKI_HANDOFF_API_URL`. After each **iOS Release** run, open the run, then the step **Verify config reached the app**. It prints `set (N characters)` or `EMPTY` for each value, never the value itself. Anything `EMPTY` means that secret is missing, misspelled, or the build came from before the workflow passed it in. Secrets are baked in at build time, so changing one always needs a new run.
+
 ### Google sign-in: how it works and how to fix it
 The "Continue with Google" button is both sign-in and sign-up. It uses your existing Firebase project, so someone who signed up on web lands on the same account and profile. New Google users are asked for a username and display name once; existing users go straight in.
 
