@@ -1,0 +1,57 @@
+name: iOS CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  XCODE_PATH: /Applications/Xcode_26.5.app   # pinned; image symlinks Xcode_26.5.app and Xcode_26.6.app
+  SCHEME: GAKI
+
+jobs:
+  build-test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          if [ ! -d "$XCODE_PATH" ]; then echo "Pinned Xcode missing; installed:"; ls /Applications | grep -i xcode; exit 1; fi
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate --spec project.yml
+
+      - name: Resolve packages
+        run: xcodebuild -resolvePackageDependencies -project GAKI.xcodeproj -scheme "$SCHEME"
+
+      - name: Pick simulator
+        id: sim
+        run: echo "udid=$(scripts/ci/pick-simulator.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test \
+            -project GAKI.xcodeproj -scheme "$SCHEME" \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/xcodebuild.log
+
+      - name: Upload results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ci-results
+          path: |
+            build/TestResults.xcresult
+            build/xcodebuild.log
+          if-no-files-found: warn
