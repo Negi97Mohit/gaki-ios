@@ -1,11 +1,36 @@
 import SwiftUI
+import DesignSystem
 
-/// Slice 0: intentionally blank, proves the CI pipeline end to end.
 struct RootView: View {
+    @State private var shell = ShellModel()
+
     var body: some View {
-        Color(red: 11 / 255, green: 15 / 255, blue: 16 / 255)
-            .ignoresSafeArea()
-            .accessibilityLabel("GAKI")
+        ZStack(alignment: .bottom) {
+            GakiColor.background.ignoresSafeArea()
+
+            Group {
+                switch shell.selected {
+                case .home:
+                    HomeView(shell: shell)
+                default:
+                    TabPlaceholderView(tab: shell.selected)
+                }
+            }
+
+            FloatingTabBar(
+                items: AppTab.allCases.map(\.item),
+                selection: Binding(
+                    get: { shell.selected.rawValue },
+                    set: { newValue in
+                        if let tab = AppTab(rawValue: newValue) { shell.select(tab) }
+                    }
+                ),
+                isCompact: Binding(
+                    get: { shell.isCompact },
+                    set: { shell.isCompact = $0 }
+                )
+            )
+        }
     }
 }
 

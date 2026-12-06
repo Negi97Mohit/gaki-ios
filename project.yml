@@ -11,6 +11,9 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  DesignSystem:
+    path: DesignSystem
 targets:
   GAKI:
     type: application
@@ -18,6 +21,8 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+    dependencies:
+      - package: DesignSystem
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gaki.ios
