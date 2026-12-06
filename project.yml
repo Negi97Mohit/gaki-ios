@@ -29,6 +29,12 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
+        # Injected by CI from GitHub Secrets; empty by default so the app shows a clear "not configured" message.
+        GAKI_FIREBASE_API_KEY: ""
+        GAKI_FIREBASE_PROJECT_ID: ""
+        GAKI_GOOGLE_CLIENT_ID: ""
+        GAKI_HANDOFF_API_URL: ""
+        GAKI_APPLE_SIGNIN: "NO"
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: App/Info.plist
@@ -39,6 +45,11 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: GAKI uses the camera so you can go live from your phone.
         NSMicrophoneUsageDescription: GAKI uses the microphone so viewers can hear you when you go live.
+        GAKIFirebaseAPIKey: $(GAKI_FIREBASE_API_KEY)
+        GAKIFirebaseProjectID: $(GAKI_FIREBASE_PROJECT_ID)
+        GAKIGoogleClientID: $(GAKI_GOOGLE_CLIENT_ID)
+        GAKIHandoffAPIURL: $(GAKI_HANDOFF_API_URL)
+        GAKIAppleSignIn: $(GAKI_APPLE_SIGNIN)
   GAKITests:
     type: bundle.unit-test
     platform: iOS

@@ -8,6 +8,32 @@ You never open Xcode. The Xcode project is generated from `project.yml` by Xcode
 2. Upload this folder's contents to it (GitHub Desktop, `git push`, or **Add file → Upload files**). `.github/workflows/` must be at the repo root.
 3. Open the **Actions** tab. **iOS CI** starts on its own. Green check = project generates, builds and tests pass.
 
+
+## 0b. Connect login and data (Firebase), required for sign-in
+GAKI iOS uses the same Firebase project as the web app, so accounts, profiles and follows are shared. The values are Firebase client config, which is public by design, but we keep them out of the repo anyway.
+
+1. Open console.firebase.google.com, select the GAKI project, then the gear icon, **Project settings**.
+2. Under **Your apps** click **Add app**, choose the **iOS** icon, set **Apple bundle ID** to `com.gaki.ios`, click **Register app**. You can skip the remaining wizard steps.
+3. **Authentication → Sign-in method**: make sure **Email/Password** and **Google** are enabled (Google is what the web app already uses).
+4. Back in **Project settings → Your apps → the iOS app**, click **GoogleService-Info.plist** to download it. Open it in Notepad. You need three values:
+   - `API_KEY`
+   - `PROJECT_ID`
+   - `CLIENT_ID` (ends in `.apps.googleusercontent.com`). If it is missing, you downloaded the plist before enabling Google: enable Google, then download it again.
+5. In the GitHub repo: **Settings → Secrets and variables → Actions → New repository secret**. Add:
+
+| Secret | Value |
+|---|---|
+| `GAKI_FIREBASE_API_KEY` | `API_KEY` from the plist |
+| `GAKI_FIREBASE_PROJECT_ID` | `PROJECT_ID` from the plist |
+| `GAKI_GOOGLE_CLIENT_ID` | `CLIENT_ID` from the plist |
+| `GAKI_HANDOFF_API_URL` | the same URL as `VITE_HANDOFF_API_URL` in your web deployment (optional for now) |
+
+6. Run **iOS Release** again and reinstall. Without these secrets the app builds fine but the login screen says sign-in is not configured.
+
+**Sign in with Apple** needs the paid Apple Developer account. With a free Apple ID the sideload tool removes that capability, so the button is hidden by default. With a paid account: enable **Sign in with Apple** on the App ID in the developer portal, regenerate the provisioning profile, update `PROVISION_PROFILE_BASE64`, add a repo **Variable** `GAKI_APPLE_SIGNIN` = `YES`, and in Firebase enable the **Apple** sign-in provider.
+
+If lists stay empty or you see "You don't have permission", your Firestore security rules do not allow that read for this user. The app uses the same collections as web: `users` and `follows`.
+
 ## 1. Get an unsigned .ipa (free, no Apple Developer account)
 1. **Actions → iOS Release → Run workflow → Run workflow** (green button).
 2. Wait for the run to finish (about 5 to 10 min), open it, scroll to **Artifacts**, download **GAKI-ipa** (a zip containing `GAKI-unsigned.ipa`).
