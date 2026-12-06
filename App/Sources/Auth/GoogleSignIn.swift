@@ -63,7 +63,7 @@ final class GoogleSignIn {
                 }
             }
             session.presentationContextProvider = presenter
-            session.prefersEphemeralSession = false
+            session.prefersEphemeralWebBrowserSession = false
             activeSession = session
             if !session.start() {
                 continuation.resume(throwing: AuthError.server("Could not open Google sign-in."))
