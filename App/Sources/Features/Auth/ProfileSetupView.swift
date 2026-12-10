@@ -27,7 +27,7 @@ struct ProfileSetupView: View {
                 .background(GakiColor.surface, in: RoundedRectangle(cornerRadius: GakiRadius.m))
 
             if let message = auth.errorMessage {
-                Text(message).font(.footnote).foregroundStyle(GakiColor.live)
+                ErrorDiagnosticView(message: message, detail: auth.diagnostic)
             }
 
             GakiButton(auth.isBusy ? "Saving…" : "Continue") {

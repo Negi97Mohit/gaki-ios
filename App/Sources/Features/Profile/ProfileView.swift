@@ -56,7 +56,9 @@ struct ProfileView: View {
             EmptyStateView(
                 systemImage: "wifi.exclamationmark",
                 title: "Couldn't load your profile",
-                message: auth.errorMessage ?? "Check your connection and try again."
+                message: auth.errorMessage ?? "Check your connection and try again.",
+                actionTitle: "Try again",
+                action: { Task { await auth.retryLoadProfile() } }
             )
         } else {
             EmptyStateView(

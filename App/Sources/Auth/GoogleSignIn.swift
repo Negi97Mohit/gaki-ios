@@ -13,20 +13,65 @@ final class WebAuthPresenter: NSObject, ASWebAuthenticationPresentationContextPr
     }
 }
 
+protocol WebAuthSessionProtocol: AnyObject {
+    var presentationContextProvider: ASWebAuthenticationPresentationContextProviding? { get set }
+    var prefersEphemeralWebBrowserSession: Bool { get set }
+    @discardableResult func start() -> Bool
+}
+
+extension ASWebAuthenticationSession: WebAuthSessionProtocol {}
+
+/// Thread-safe single-shot wrapper so `ASWebAuthenticationSession` can never resume a continuation twice.
+final class ContinuationGuard<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Error>?
+
+    init(_ continuation: CheckedContinuation<Value, Error>) {
+        self.continuation = continuation
+    }
+
+    @discardableResult
+    func resume(with result: Result<Value, Error>) -> Bool {
+        lock.lock()
+        let current = continuation
+        continuation = nil
+        lock.unlock()
+        guard let current else { return false }
+        current.resume(with: result)
+        return true
+    }
+}
+
 /// Native Google sign-in using OAuth 2.0 code flow with PKCE (no Google SDK).
 /// Requires the iOS OAuth client ID (`CLIENT_ID` in the iOS app's GoogleService-Info.plist).
 /// The resulting Google ID token is exchanged with Firebase, so the user lands on the same uid as web.
 @MainActor
 final class GoogleSignIn {
+    typealias SessionFactory = @MainActor (
+        URL,
+        String,
+        @escaping @Sendable (URL?, (any Error)?) -> Void
+    ) -> any WebAuthSessionProtocol
+
     private let config: AppConfig
+    private let urlSession: URLSession
+    private let sessionFactory: SessionFactory
     private let presenter = WebAuthPresenter()
-    private var activeSession: ASWebAuthenticationSession?
+    private var activeSession: (any WebAuthSessionProtocol)?
 
     /// Short, secret-free description of the last failure, shown in the app so it can be pasted back.
     private(set) var lastDetail: String?
 
-    init(config: AppConfig) {
+    init(
+        config: AppConfig,
+        urlSession: URLSession = .shared,
+        sessionFactory: SessionFactory? = nil
+    ) {
         self.config = config
+        self.urlSession = urlSession
+        self.sessionFactory = sessionFactory ?? { url, scheme, completion in
+            ASWebAuthenticationSession(url: url, callbackURLScheme: scheme, completionHandler: completion)
+        }
     }
 
     /// Returns a Google ID token to exchange with Firebase.
@@ -65,24 +110,34 @@ final class GoogleSignIn {
         }
     }
 
-    private func authenticate(url: URL, scheme: String) async throws -> URL {
+    func authenticate(url: URL, scheme: String) async throws -> URL {
         presenter.window = Self.keyWindow()
+        defer { activeSession = nil }
         return try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callbackURL, error in
-                if let callbackURL {
-                    continuation.resume(returning: callbackURL)
-                } else if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {
-                    continuation.resume(throwing: AuthError.cancelled)
-                } else {
-                    let code = (error as NSError?)?.code ?? -1
-                    continuation.resume(throwing: AuthError.server("Could not complete Google sign-in (session error \(code))."))
-                }
-            }
+            let continuationGuard = ContinuationGuard(continuation)
+            let completion = Self.makeCompletionHandler(guard: continuationGuard)
+            let session = sessionFactory(url, scheme, completion)
             session.presentationContextProvider = presenter
             session.prefersEphemeralWebBrowserSession = false
             activeSession = session
             if !session.start() {
-                continuation.resume(throwing: AuthError.server("Could not open Google sign-in."))
+                continuationGuard.resume(with: .failure(AuthError.server("Could not open Google sign-in.")))
+            }
+        }
+    }
+
+    /// Created outside `@MainActor` so Swift 6 will not crash if `ASWebAuthenticationSession` calls back off the main thread.
+    nonisolated static func makeCompletionHandler(
+        guard continuationGuard: ContinuationGuard<URL>
+    ) -> @Sendable (URL?, (any Error)?) -> Void {
+        { callbackURL, error in
+            if let callbackURL {
+                continuationGuard.resume(with: .success(callbackURL))
+            } else if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {
+                continuationGuard.resume(with: .failure(AuthError.cancelled))
+            } else {
+                let code = (error as NSError?)?.code ?? -1
+                continuationGuard.resume(with: .failure(AuthError.server("Could not complete Google sign-in (session error \(code)).")))
             }
         }
     }
@@ -103,7 +158,7 @@ final class GoogleSignIn {
             fields.map { "\($0.key)=\(FirebaseAuthService.formEncode($0.value))" }.joined(separator: "&").utf8
         )
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await urlSession.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw AuthError.network }
             guard (200..<300).contains(http.statusCode) else {
                 let failure = GoogleOAuth.tokenFailure(statusCode: http.statusCode, body: data)

@@ -73,6 +73,33 @@ struct SkeletonBlock: View {
     }
 }
 
+struct ErrorDiagnosticView: View {
+    let message: String
+    let detail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: GakiSpacing.xs) {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(GakiColor.live)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Copy details") { UIPasteboard.general.string = detail }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(GakiColor.accent)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 struct FollowButton: View {
     let profile: UserProfile
     let auth: AuthModel

@@ -2,6 +2,39 @@ import XCTest
 @testable import GAKI
 
 final class DataTests: XCTestCase {
+    override func tearDown() {
+        MockURLProtocol.setHandler(nil)
+        super.tearDown()
+    }
+
+    func testFirestoreRequestsIncludeIOSBundleIdentifierHeader() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.setHandler { request in
+            recorder.append(request)
+            if request.url?.absoluteString.contains(":runQuery") == true {
+                return MockURLProtocol.response(for: request, statusCode: 200, json: "[]")
+            }
+            return MockURLProtocol.response(
+                for: request,
+                statusCode: 200,
+                json: #"{"name":"projects/p/databases/(default)/documents/users/u1","fields":{"id":{"stringValue":"u1"}}}"#
+            )
+        }
+
+        let client = FirestoreClient(projectID: "p", urlSession: MockURLProtocol.makeSession()) { "id-token" }
+        _ = try await client.get("users/u1")
+        try await client.upsert("users/u1", fields: ["bio": .string("hi")])
+        _ = try await client.create(collection: "follows", fields: ["follower_id": .string("u1")])
+        _ = try await client.query(collection: "users")
+        try await client.delete(name: "projects/p/databases/(default)/documents/users/u1")
+
+        XCTAssertEqual(recorder.requests.count, 5)
+        for request in recorder.requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Ios-Bundle-Identifier"), AppConfig.iosBundleID)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer id-token")
+        }
+    }
+
     func testFirestoreDocumentDecodingAndProfileMapping() throws {
         let json = """
         {

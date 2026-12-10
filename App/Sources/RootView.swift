@@ -18,6 +18,8 @@ struct RootView: View {
                 AuthView(auth: auth, allowGuest: true)
             case .needsProfile:
                 ProfileSetupView(auth: auth)
+            case .profileError:
+                ProfileErrorView(auth: auth)
             default:
                 mainShell
             }
