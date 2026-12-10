@@ -156,7 +156,8 @@ final class AuthModel {
             // User dismissed the sheet; no message.
         } catch {
             errorMessage = error.localizedDescription
-            diagnostic = google.lastDetail ?? await auth.lastDiagnostic ?? "google-signin: \(String(describing: error))"
+            let authDiag = await auth.lastDiagnostic
+            diagnostic = google.lastDetail ?? authDiag ?? "google-signin: \(String(describing: error))"
         }
     }
 
