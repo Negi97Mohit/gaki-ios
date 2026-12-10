@@ -189,6 +189,7 @@ final class AuthModelTests: XCTestCase {
         }
 
         let model = AuthModel(config: testConfig, urlSession: MockURLProtocol.makeSession(), sessionStorage: InMemorySessionStorage())
+        await model.bootstrap()
         await model.signIn(email: "user@example.com", password: "SuperSecretPassword!")
 
         XCTAssertEqual(model.phase, .signedOut)
@@ -211,6 +212,7 @@ final class AuthModelTests: XCTestCase {
         }
 
         let model = AuthModel(config: testConfig, urlSession: MockURLProtocol.makeSession(), sessionStorage: InMemorySessionStorage())
+        await model.bootstrap()
         await model.signUp(email: "user@example.com", password: "SuperSecretPassword!")
 
         XCTAssertEqual(model.phase, .signedOut)
@@ -256,6 +258,7 @@ final class AuthModelTests: XCTestCase {
             sessionStorage: InMemorySessionStorage(),
             google: google
         )
+        await model.bootstrap()
         await model.signInWithGoogle()
 
         XCTAssertEqual(model.phase, .signedOut)
