@@ -12,7 +12,7 @@ struct AuthSession: Codable, Sendable, Equatable {
     var isExpiringSoon: Bool { expiresAt.timeIntervalSinceNow < 120 }
 }
 
-enum AuthError: LocalizedError, Equatable {
+enum AuthError: LocalizedError, Equatable, Sendable {
     case notConfigured
     case network
     case cancelled
@@ -22,6 +22,7 @@ enum AuthError: LocalizedError, Equatable {
     case invalidEmail
     case tooManyAttempts
     case requiresRecentLogin
+    case sessionExpired
     case notSignedIn
     case googleNotConfigured
     case googleRejected(String)
@@ -39,6 +40,7 @@ enum AuthError: LocalizedError, Equatable {
         case .invalidEmail: "Please enter a valid email address."
         case .tooManyAttempts: "Too many failed attempts. Please try again later."
         case .requiresRecentLogin: "For security, please sign in again, then retry."
+        case .sessionExpired: "Your session expired. Please sign in again."
         case .notSignedIn: "You need to sign in first."
         case .googleNotConfigured:
             "Google sign-in isn't set up in this build. The iOS client ID (GAKI_GOOGLE_CLIENT_ID) is missing."
@@ -71,6 +73,59 @@ enum AuthError: LocalizedError, Equatable {
         if upper.hasPrefix("OPERATION_NOT_ALLOWED") {
             return .server("This sign-in method isn't enabled in Firebase Authentication.")
         }
+        if upper.hasPrefix("USER_DISABLED") {
+            return .server("This account has been disabled.")
+        }
+        if upper.contains("API_KEY_IOS_APP_BLOCKED") {
+            return .server("Requests from this iOS app (\(AppConfig.iosBundleID)) are blocked by the Firebase API key.")
+        }
+        if upper.contains("API_KEY_INVALID") {
+            return .server("The Firebase API key in this build is invalid.")
+        }
         return .server("Authentication failed (\(code)).")
+    }
+
+    /// True when a Secure Token / refresh error means the stored refresh token is permanently invalid.
+    static func isInvalidRefreshCode(_ code: String) -> Bool {
+        let upper = code.uppercased()
+        return upper.hasPrefix("TOKEN_EXPIRED")
+            || upper.hasPrefix("INVALID_REFRESH_TOKEN")
+            || upper.hasPrefix("USER_DISABLED")
+            || upper.hasPrefix("USER_NOT_FOUND")
+            || upper.hasPrefix("USER_TOKEN_REVOKED")
+            || upper.hasPrefix("INVALID_GRANT")
+    }
+}
+
+protocol SessionStorage: Sendable {
+    func loadSession() -> AuthSession?
+    func saveSession(_ session: AuthSession)
+    func clearSession()
+}
+
+struct KeychainSessionStorage: SessionStorage {
+    private let key: String
+
+    init(key: String = "gaki.auth.session") {
+        self.key = key
+    }
+
+    func loadSession() -> AuthSession? {
+        guard let data = KeychainStore.get(key) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(AuthSession.self, from: data)
+    }
+
+    func saveSession(_ session: AuthSession) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(session) {
+            KeychainStore.set(data, for: key)
+        }
+    }
+
+    func clearSession() {
+        KeychainStore.remove(key)
     }
 }

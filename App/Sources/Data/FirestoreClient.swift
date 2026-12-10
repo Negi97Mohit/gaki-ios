@@ -55,13 +55,23 @@ actor FirestoreClient {
     typealias TokenProvider = @Sendable () async -> String?
 
     private let projectID: String
+    private let bundleIdentifier: String
     private let tokenProvider: TokenProvider
     private let urlSession: URLSession
 
-    init(projectID: String, tokenProvider: @escaping TokenProvider, urlSession: URLSession = .shared) {
+    /// Secret-free diagnostic for the most recent failed Firestore request.
+    private(set) var lastDiagnostic: String?
+
+    init(
+        projectID: String,
+        bundleIdentifier: String = AppConfig.iosBundleID,
+        urlSession: URLSession = .shared,
+        tokenProvider: @escaping TokenProvider
+    ) {
         self.projectID = projectID
-        self.tokenProvider = tokenProvider
+        self.bundleIdentifier = bundleIdentifier
         self.urlSession = urlSession
+        self.tokenProvider = tokenProvider
     }
 
     private var documentsRoot: String {
@@ -151,24 +161,55 @@ actor FirestoreClient {
 
     private func send(_ request: URLRequest, allowNotFound: Bool = false) async throws -> (Data, Int) {
         var request = request
+        request.setValue(bundleIdentifier, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
         if let token = await tokenProvider() {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        lastDiagnostic = nil
+        let method = request.httpMethod ?? "GET"
         do {
             let (data, response) = try await urlSession.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw FirestoreError.network }
+            guard let http = response as? HTTPURLResponse else {
+                lastDiagnostic = "firestore[\(method)] non-HTTP response"
+                throw FirestoreError.network
+            }
             switch http.statusCode {
             case 200..<300: return (data, http.statusCode)
             case 404 where allowNotFound: return (data, 404)
-            case 401, 403: throw FirestoreError.permissionDenied
-            default: throw FirestoreError.server(http.statusCode)
+            case 401, 403:
+                let detail = Self.extractErrorDetail(from: data) ?? "PERMISSION_DENIED"
+                lastDiagnostic = "firestore[\(method)] HTTP \(http.statusCode): \(detail)"
+                throw FirestoreError.permissionDenied
+            default:
+                let detail = Self.extractErrorDetail(from: data)
+                lastDiagnostic = detail.map { "firestore[\(method)] HTTP \(http.statusCode): \($0)" }
+                    ?? "firestore[\(method)] HTTP \(http.statusCode)"
+                throw FirestoreError.server(http.statusCode)
             }
         } catch let error as FirestoreError {
             throw error
-        } catch is URLError {
+        } catch let error as URLError {
+            lastDiagnostic = "firestore[\(method)] network URLError \(error.code.rawValue)"
             throw FirestoreError.network
         }
     }
+
+    private static func extractErrorDetail(from data: Data) -> String? {
+        guard let body = try? JSONDecoder().decode(FirestoreErrorBody.self, from: data),
+              let inner = body.error else { return nil }
+        let reason = inner.details?.compactMap(\.reason).first(where: { !$0.isEmpty })
+        return reason ?? inner.status ?? inner.message
+    }
+}
+
+private struct FirestoreErrorBody: Decodable {
+    struct Detail: Decodable { let reason: String? }
+    struct Inner: Decodable {
+        let message: String?
+        let status: String?
+        let details: [Detail]?
+    }
+    let error: Inner?
 }
 
 private struct FieldsBody: Encodable {

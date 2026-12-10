@@ -51,7 +51,7 @@ struct AuthView: View {
         .animation(reduceMotion ? nil : GakiMotion.spring, value: showEmail)
         .animation(reduceMotion ? nil : GakiMotion.spring, value: isSignUp)
         .sensoryFeedback(.error, trigger: auth.errorMessage) { _, new in new != nil }
-        .onChange(of: isSignUp) { _, _ in auth.errorMessage = nil }
+        .onChange(of: isSignUp) { _, _ in auth.clearError() }
         .task { await runIntro() }
     }
 
@@ -76,7 +76,7 @@ struct AuthView: View {
     private var actions: some View {
         VStack(spacing: GakiSpacing.m) {
             if let message = auth.errorMessage {
-                errorBlock(message)
+                ErrorDiagnosticView(message: message, detail: auth.diagnostic)
             }
 
             GakiButton(auth.isBusy ? "Please wait…" : "Continue with Google") {
@@ -144,29 +144,6 @@ struct AuthView: View {
                 isSignUp.toggle()
             }
         }
-    }
-
-    private func errorBlock(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: GakiSpacing.xs) {
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(GakiColor.live)
-                .fixedSize(horizontal: false, vertical: true)
-            if let detail = auth.diagnostic {
-                Text(detail)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Copy details") { UIPasteboard.general.string = detail }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(GakiColor.accent)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Error: \(message)")
     }
 
     // MARK: Behavior

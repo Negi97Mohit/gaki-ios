@@ -3,11 +3,14 @@ import Foundation
 /// Runtime configuration injected at build time (see project.yml and the GitHub Actions workflows).
 /// Nothing secret is committed: values come from GitHub Secrets and end up in Info.plist.
 struct AppConfig: Sendable, Equatable {
+    static let iosBundleID = "com.gaki.ios"
+
     var firebaseAPIKey: String
     var firebaseProjectID: String
     var googleClientID: String
     var handoffAPIURL: String
     var appleSignInEnabled: Bool
+    var bundleIdentifier: String
 
     static let current = AppConfig(bundle: .main)
 
@@ -16,13 +19,15 @@ struct AppConfig: Sendable, Equatable {
         firebaseProjectID: String = "",
         googleClientID: String = "",
         handoffAPIURL: String = "",
-        appleSignInEnabled: Bool = false
+        appleSignInEnabled: Bool = false,
+        bundleIdentifier: String = AppConfig.iosBundleID
     ) {
         self.firebaseAPIKey = firebaseAPIKey
         self.firebaseProjectID = firebaseProjectID
         self.googleClientID = googleClientID
         self.handoffAPIURL = handoffAPIURL
         self.appleSignInEnabled = appleSignInEnabled
+        self.bundleIdentifier = bundleIdentifier
     }
 
     init(bundle: Bundle) {

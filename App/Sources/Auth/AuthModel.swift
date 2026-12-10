@@ -8,6 +8,7 @@ final class AuthModel {
         case loading
         case signedOut
         case needsProfile
+        case profileError
         case signedIn
     }
 
@@ -16,7 +17,7 @@ final class AuthModel {
     private(set) var profile: UserProfile?
     var isBusy = false
     var errorMessage: String?
-    /// Secret-free technical detail for the last Google failure, so it can be copied and pasted back.
+    /// Secret-free technical detail for the last auth or profile failure, so it can be copied and pasted back.
     var diagnostic: String?
     var hasChosenGuest = false
     var isAuthSheetPresented = false
@@ -25,18 +26,38 @@ final class AuthModel {
     let profiles: ProfileRepository
     let follows: FollowRepository
     private let auth: FirebaseAuthService
+    private let firestoreClient: FirestoreClient
     private let google: GoogleSignIn
 
-    init(config: AppConfig = .current) {
+    init(
+        config: AppConfig = .current,
+        urlSession: URLSession = .shared,
+        sessionStorage: any SessionStorage = KeychainSessionStorage(),
+        google: GoogleSignIn? = nil
+    ) {
         self.config = config
-        let auth = FirebaseAuthService(config: config)
+        let box = WeakAuthModelBox()
+        let auth = FirebaseAuthService(config: config, urlSession: urlSession, storage: sessionStorage)
         self.auth = auth
-        let client = FirestoreClient(projectID: config.firebaseProjectID) { [auth] in
-            try? await auth.idToken()
+        let client = FirestoreClient(
+            projectID: config.firebaseProjectID,
+            bundleIdentifier: config.bundleIdentifier,
+            urlSession: urlSession
+        ) { [auth, box] in
+            do {
+                return try await auth.idToken()
+            } catch AuthError.sessionExpired {
+                await box.handleSessionExpired()
+                return nil
+            } catch {
+                return nil
+            }
         }
+        self.firestoreClient = client
         self.profiles = ProfileRepository(client: client, projectID: config.firebaseProjectID)
         self.follows = FollowRepository(client: client)
-        self.google = GoogleSignIn(config: config)
+        self.google = google ?? GoogleSignIn(config: config, urlSession: urlSession)
+        box.model = self
     }
 
     var isSignedIn: Bool { phase == .signedIn }
@@ -63,17 +84,41 @@ final class AuthModel {
             return
         }
         do {
+            guard try await auth.idToken() != nil else {
+                reset()
+                return
+            }
             if let found = try await profiles.fetch(uid: uid) {
                 profile = found
+                errorMessage = nil
+                diagnostic = nil
                 phase = .signedIn
             } else {
+                errorMessage = nil
+                diagnostic = nil
                 phase = .needsProfile
             }
+        } catch let error as AuthError where error == .sessionExpired {
+            await handleSessionExpired(error)
         } catch {
-            // Keep the user signed in; the profile screen will retry.
-            phase = .signedIn
+            if await auth.currentSession() == nil {
+                await handleSessionExpired(.sessionExpired)
+                return
+            }
+            profile = nil
+            phase = .profileError
             errorMessage = error.localizedDescription
+            diagnostic = await lastFailureDiagnostic(for: error)
         }
+    }
+
+    func retryLoadProfile() async {
+        guard !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        diagnostic = nil
+        defer { isBusy = false }
+        await loadProfile()
     }
 
     // MARK: Sign in
@@ -88,6 +133,7 @@ final class AuthModel {
     func signUp(email: String, password: String) async {
         guard password.count >= 8 else {
             errorMessage = AuthError.weakPassword.localizedDescription
+            diagnostic = nil
             return
         }
         await run {
@@ -110,7 +156,7 @@ final class AuthModel {
             // User dismissed the sheet; no message.
         } catch {
             errorMessage = error.localizedDescription
-            diagnostic = google.lastDetail ?? "google-signin: \(String(describing: error))"
+            diagnostic = google.lastDetail ?? await auth.lastDiagnostic ?? "google-signin: \(String(describing: error))"
         }
     }
 
@@ -127,6 +173,11 @@ final class AuthModel {
         errorMessage = message
     }
 
+    func clearError() {
+        errorMessage = nil
+        diagnostic = nil
+    }
+
     private func finishSignIn(_ value: AuthSession) async {
         session = value
         isAuthSheetPresented = false
@@ -137,6 +188,7 @@ final class AuthModel {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
+        diagnostic = nil
         defer { isBusy = false }
         do {
             try await work()
@@ -144,6 +196,9 @@ final class AuthModel {
             // User dismissed the sheet; no message.
         } catch {
             errorMessage = error.localizedDescription
+            if diagnostic == nil {
+                diagnostic = await auth.lastDiagnostic ?? "auth: \(String(describing: error))"
+            }
         }
     }
 
@@ -159,6 +214,7 @@ final class AuthModel {
         }
         isBusy = true
         errorMessage = nil
+        diagnostic = nil
         defer { isBusy = false }
         do {
             if try await profiles.isUsernameTaken(name, excluding: session.uid) {
@@ -179,6 +235,7 @@ final class AuthModel {
             return true
         } catch {
             errorMessage = error.localizedDescription
+            diagnostic = await lastFailureDiagnostic(for: error)
             return false
         }
     }
@@ -209,6 +266,7 @@ final class AuthModel {
         guard let uid = session?.uid else { return false }
         isBusy = true
         errorMessage = nil
+        diagnostic = nil
         defer { isBusy = false }
         await follows.removeAll(for: uid)
         try? await profiles.delete(uid: uid)
@@ -218,8 +276,27 @@ final class AuthModel {
             return true
         } catch {
             errorMessage = error.localizedDescription
+            diagnostic = await auth.lastDiagnostic ?? "auth: \(String(describing: error))"
             return false
         }
+    }
+
+    fileprivate func handleSessionExpired(_ error: AuthError) async {
+        let authDiag = await auth.lastDiagnostic
+        await auth.signOut()
+        reset()
+        errorMessage = error.localizedDescription
+        diagnostic = authDiag ?? "auth: session_expired"
+    }
+
+    private func lastFailureDiagnostic(for error: Error) async -> String {
+        if error is AuthError {
+            return await auth.lastDiagnostic ?? "auth: \(String(describing: error))"
+        }
+        if error is FirestoreError {
+            return await firestoreClient.lastDiagnostic ?? "firestore: \(String(describing: error))"
+        }
+        return String(describing: error)
     }
 
     private func reset() {
@@ -227,6 +304,8 @@ final class AuthModel {
         profile = nil
         phase = .signedOut
         hasChosenGuest = false
+        errorMessage = nil
+        diagnostic = nil
     }
 
     /// Returns `true` when signed in; otherwise opens the sign-in sheet.
@@ -234,6 +313,15 @@ final class AuthModel {
         if isSignedIn { return true }
         isAuthSheetPresented = true
         return false
+    }
+}
+
+private final class WeakAuthModelBox: @unchecked Sendable {
+    @MainActor weak var model: AuthModel?
+
+    @MainActor
+    func handleSessionExpired() async {
+        await model?.handleSessionExpired(.sessionExpired)
     }
 }
 

@@ -5,17 +5,21 @@ import Foundation
 actor FirebaseAuthService {
     private let config: AppConfig
     private let urlSession: URLSession
+    private let storage: any SessionStorage
     private var session: AuthSession?
-    private static let keychainKey = "gaki.auth.session"
 
-    init(config: AppConfig, urlSession: URLSession = .shared) {
+    /// Secret-free diagnostic for the most recent failed Firebase request.
+    private(set) var lastDiagnostic: String?
+
+    init(
+        config: AppConfig,
+        urlSession: URLSession = .shared,
+        storage: any SessionStorage = KeychainSessionStorage()
+    ) {
         self.config = config
         self.urlSession = urlSession
-        if let data = KeychainStore.get(Self.keychainKey) {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            self.session = try? decoder.decode(AuthSession.self, from: data)
-        }
+        self.storage = storage
+        self.session = storage.loadSession()
     }
 
     // MARK: Session
@@ -33,7 +37,7 @@ actor FirebaseAuthService {
 
     func signOut() {
         session = nil
-        KeychainStore.remove(Self.keychainKey)
+        storage.clearSession()
     }
 
     // MARK: Sign in
@@ -90,11 +94,15 @@ actor FirebaseAuthService {
     // MARK: Internals
 
     private func refresh(_ old: AuthSession) async throws -> AuthSession {
+        guard config.isAuthConfigured else {
+            lastDiagnostic = "firebase[token] notConfigured"
+            throw AuthError.notConfigured
+        }
         var request = URLRequest(url: try url(host: "securetoken.googleapis.com", path: "/v1/token"))
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("grant_type=refresh_token&refresh_token=\(Self.formEncode(old.refreshToken))".utf8)
-        let data = try await send(request)
+        let data = try await send(request, endpoint: "token", isRefresh: true)
         let decoded = try JSONDecoder().decode(RefreshResponse.self, from: data)
         var updated = old
         updated.idToken = decoded.id_token
@@ -120,40 +128,75 @@ actor FirebaseAuthService {
 
     private func persist(_ value: AuthSession) {
         session = value
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(value) {
-            KeychainStore.set(data, for: Self.keychainKey)
-        }
+        storage.saveSession(value)
     }
 
     private func post<Body: Encodable, Response: Decodable>(_ path: String, body: Body) async throws -> Response {
-        guard config.isAuthConfigured else { throw AuthError.notConfigured }
+        guard config.isAuthConfigured else {
+            lastDiagnostic = "firebase[\(path)] notConfigured (apiKeyEmpty=\(config.firebaseAPIKey.isEmpty), projectIDEmpty=\(config.firebaseProjectID.isEmpty))"
+            throw AuthError.notConfigured
+        }
         var request = URLRequest(url: try url(host: "identitytoolkit.googleapis.com", path: "/v1/\(path)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
-        let data = try await send(request)
+        let data = try await send(request, endpoint: path)
         return try JSONDecoder().decode(Response.self, from: data)
     }
 
-    private func send(_ request: URLRequest) async throws -> Data {
+    private func send(_ request: URLRequest, endpoint: String, isRefresh: Bool = false) async throws -> Data {
+        var request = request
+        request.setValue(config.bundleIdentifier, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
+        lastDiagnostic = nil
         do {
             let (data, response) = try await urlSession.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw AuthError.network }
+            guard let http = response as? HTTPURLResponse else {
+                lastDiagnostic = "firebase[\(endpoint)] non-HTTP response"
+                throw AuthError.network
+            }
             guard (200..<300).contains(http.statusCode) else {
-                if let body = try? JSONDecoder().decode(FirebaseErrorBody.self, from: data),
-                   let code = body.error?.message {
-                    throw AuthError.from(firebaseCode: code)
+                if let parsed = Self.extractErrorCode(from: data) {
+                    lastDiagnostic = "firebase[\(endpoint)] HTTP \(http.statusCode): \(parsed.diagnosticCode)"
+                    if isRefresh, AuthError.isInvalidRefreshCode(parsed.mappingCode) {
+                        signOut()
+                        throw AuthError.sessionExpired
+                    }
+                    throw AuthError.from(firebaseCode: parsed.mappingCode)
                 }
+                lastDiagnostic = "firebase[\(endpoint)] HTTP \(http.statusCode)"
                 throw AuthError.server("Request failed (\(http.statusCode)).")
             }
             return data
         } catch let error as AuthError {
             throw error
-        } catch is URLError {
+        } catch let error as URLError {
+            lastDiagnostic = "firebase[\(endpoint)] network URLError \(error.code.rawValue)"
             throw AuthError.network
         }
+    }
+
+    private static func extractErrorCode(from data: Data) -> (mappingCode: String, diagnosticCode: String)? {
+        if let body = try? JSONDecoder().decode(FirebaseErrorBody.self, from: data),
+           let inner = body.error {
+            let reason = inner.details?.compactMap(\.reason).first(where: { !$0.isEmpty })
+            let message = inner.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let status = inner.status?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let mapping = reason ?? message ?? status, !mapping.isEmpty {
+                let diagnostic: String
+                if let reason, let message, !message.isEmpty, reason != message {
+                    diagnostic = "\(reason) (\(message))"
+                } else {
+                    diagnostic = mapping
+                }
+                return (mapping, diagnostic)
+            }
+        }
+        if let oauth = try? JSONDecoder().decode(OAuthErrorBody.self, from: data),
+           let code = oauth.error, !code.isEmpty {
+            let diagnostic = oauth.error_description.map { "\(code): \($0)" } ?? code
+            return (code, diagnostic)
+        }
+        return nil
     }
 
     private func url(host: String, path: String) throws -> URL {
@@ -223,6 +266,16 @@ private struct EmptyResponse: Decodable {
 }
 
 private struct FirebaseErrorBody: Decodable {
-    struct Inner: Decodable { let message: String? }
+    struct Detail: Decodable { let reason: String? }
+    struct Inner: Decodable {
+        let message: String?
+        let status: String?
+        let details: [Detail]?
+    }
     let error: Inner?
+}
+
+private struct OAuthErrorBody: Decodable {
+    let error: String?
+    let error_description: String?
 }
